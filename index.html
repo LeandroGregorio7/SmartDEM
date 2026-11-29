@@ -4459,18 +4459,30 @@ git push origin main</pre>
       const cleanLayerName = `${state.renderLayer}_${state.elevUnit}_${state.slopeUnit}`;
 
       if (fmt === 'geotiff') {
+        // Standards-compliant Georeferenced GeoTIFF Float32 (EPSG:4326 WGS 84)
+        // Includes ModelPixelScaleTag (33550), ModelTiepointTag (33922), and GeoKeyDirectoryTag (34735)
         const pixelBytes = N * N * 4;
-        const headerSize = 8 + 2 + 12 * 10 + 4;
-        const buffer = new ArrayBuffer(headerSize + pixelBytes);
+        const numTags = 13;
+        const ifdOffset = 8;
+        const ifdSize = 2 + numTags * 12 + 4; // 162 bytes
+        // Align extra GeoTIFF tag payloads on 8-byte boundaries
+        const scaleOffset = Math.ceil((ifdOffset + ifdSize) / 8) * 8; // 3 doubles = 24 bytes
+        const tieOffset = scaleOffset + 24;                           // 6 doubles = 48 bytes
+        const geoKeyOffset = tieOffset + 48;                          // 16 uint16 = 32 bytes
+        const dataOffset = geoKeyOffset + 32;
+
+        const buffer = new ArrayBuffer(dataOffset + pixelBytes);
         const view = new DataView(buffer);
 
+        // Little-endian TIFF Header ('II', magic 42, IFD0 at byte 8)
         view.setUint8(0, 0x49);
         view.setUint8(1, 0x49);
         view.setUint16(2, 42, true);
-        view.setUint32(4, 8, true);
+        view.setUint32(4, ifdOffset, true);
 
-        view.setUint16(8, 10, true);
-        let pos = 10;
+        // IFD0 Entries (strictly ascending tag order per TIFF 6.0 & GeoTIFF 1.1 spec)
+        view.setUint16(ifdOffset, numTags, true);
+        let pos = ifdOffset + 2;
         const writeTag = (tag, type, count, valOrOffset) => {
           view.setUint16(pos, tag, true);
           view.setUint16(pos + 2, type, true);
@@ -4479,29 +4491,60 @@ git push origin main</pre>
           pos += 12;
         };
 
-        writeTag(256, 3, 1, N);
-        writeTag(257, 3, 1, N);
-        writeTag(258, 3, 1, 32);
-        writeTag(259, 3, 1, 1);
-        writeTag(262, 3, 1, 1);
-        writeTag(273, 4, 1, headerSize);
-        writeTag(277, 3, 1, 1);
-        writeTag(278, 3, 1, N);
-        writeTag(279, 4, 1, pixelBytes);
-        writeTag(339, 3, 1, 3);
-        view.setUint32(pos, 0, true);
+        writeTag(256, 3, 1, N);               // ImageWidth (SHORT)
+        writeTag(257, 3, 1, N);               // ImageLength (SHORT)
+        writeTag(258, 3, 1, 32);              // BitsPerSample = 32 (SHORT)
+        writeTag(259, 3, 1, 1);               // Compression = None (SHORT)
+        writeTag(262, 3, 1, 1);               // PhotometricInterpretation = BlackIsZero (SHORT)
+        writeTag(273, 4, 1, dataOffset);      // StripOffsets (LONG)
+        writeTag(277, 3, 1, 1);               // SamplesPerPixel = 1 (SHORT)
+        writeTag(278, 3, 1, N);               // RowsPerStrip = N (SHORT)
+        writeTag(279, 4, 1, pixelBytes);      // StripByteCounts (LONG)
+        writeTag(339, 3, 1, 3);               // SampleFormat = 3 (IEEE Floating Point)
+        writeTag(33550, 12, 3, scaleOffset);  // ModelPixelScaleTag (3 DOUBLEs: ScaleX, ScaleY, ScaleZ)
+        writeTag(33922, 12, 6, tieOffset);    // ModelTiepointTag (6 DOUBLEs: I, J, K, X, Y, Z)
+        writeTag(34735, 3, 16, geoKeyOffset); // GeoKeyDirectoryTag (16 SHORTs: EPSG:4326)
+        view.setUint32(pos, 0, true);         // Next IFD offset = 0
 
-        let fPos = headerSize;
+        // 1. Write ModelPixelScaleTag (degrees per pixel in EPSG:4326)
+        const scaleX = (eLon - wLon) / N;
+        const scaleY = (nLat - sLat) / N;
+        view.setFloat64(scaleOffset, scaleX, true);
+        view.setFloat64(scaleOffset + 8, scaleY, true);
+        view.setFloat64(scaleOffset + 16, 0.0, true);
+
+        // 2. Write ModelTiepointTag (pixel [0, 0, 0] -> geographic top-left [wLon, nLat, 0])
+        view.setFloat64(tieOffset, 0.0, true);
+        view.setFloat64(tieOffset + 8, 0.0, true);
+        view.setFloat64(tieOffset + 16, 0.0, true);
+        view.setFloat64(tieOffset + 24, wLon, true);
+        view.setFloat64(tieOffset + 32, nLat, true);
+        view.setFloat64(tieOffset + 40, 0.0, true);
+
+        // 3. Write GeoKeyDirectoryTag (GeoTIFF 1.1.0, 3 keys: Geographic + PixelIsArea + EPSG:4326 WGS84)
+        const geoKeys = [
+          1, 1, 0, 3,       // KeyDirectoryVersion=1, KeyRevision=1, MinorRevision=0, NumberOfKeys=3
+          1024, 0, 1, 2,    // GTModelTypeGeoKey = 2 (ModelTypeGeographic)
+          1025, 0, 1, 1,    // GTRasterTypeGeoKey = 1 (RasterPixelIsArea)
+          2048, 0, 1, 4326  // GeographicTypeGeoKey = 4326 (GCS_WGS_84)
+        ];
+        for (let k = 0; k < geoKeys.length; k++) {
+          view.setUint16(geoKeyOffset + k * 2, geoKeys[k], true);
+        }
+
+        // 4. Write Float32 Raster Strip
+        let fPos = dataOffset;
         for (let i = 0; i < array.length; i++) {
           view.setFloat32(fPos, array[i], true);
           fPos += 4;
         }
 
-        triggerDownload(new Blob([buffer], { type: 'image/tiff' }), `tsharp_2m_${cleanLayerName}_${state.currentAoiKey}.tif`);
+        triggerDownload(new Blob([buffer], { type: 'image/tiff' }), `smartdem_2m_${cleanLayerName}_epsg4326.tif`);
       } else if (fmt === 'asc') {
         // ESRI ASCII Grid (.asc)
-        const cellDeg = ((eLon - wLon) / N).toFixed(7);
-        let asc = `ncols         ${N}\nnrows         ${N}\nxllcorner     ${wLon.toFixed(6)}\nyllcorner     ${sLat.toFixed(6)}\ncellsize      ${cellDeg}\nNODATA_value  -9999\n`;
+        const dxDeg = ((eLon - wLon) / N).toFixed(8);
+        const dyDeg = ((nLat - sLat) / N).toFixed(8);
+        let asc = `ncols         ${N}\nnrows         ${N}\nxllcorner     ${wLon.toFixed(6)}\nyllcorner     ${sLat.toFixed(6)}\ndx            ${dxDeg}\ndy            ${dyDeg}\nNODATA_value  -9999\n`;
         for (let y = 0; y < N; y++) {
           const row = [];
           for (let x = 0; x < N; x++) {
@@ -4565,8 +4608,12 @@ git push origin main</pre>
 
       ctx.fillStyle = '#94a3b8';
       ctx.font = '12px Inter, sans-serif';
+      const aoiB = getActiveBounds();
+      const aoiDisplayTitle = state.customBounds
+        ? `AOI (${((aoiB[0][0] + aoiB[1][0]) / 2).toFixed(4)}, ${((aoiB[0][1] + aoiB[1][1]) / 2).toFixed(4)})`
+        : PRESET_AOIS[state.currentAoiKey].name;
       ctx.fillText(
-        `AOI: ${PRESET_AOIS[state.currentAoiKey].name} | Paleta: ${activePal.toUpperCase()} | Modo: ${state.is3D ? '3D Volumétrico (' + state.texture3DMode + ')' : '2D (' + state.compareMode + ')'} | Exagero Vert: ${state.exaggeration3D.toFixed(1)}x | Rugosidade: ${Math.round(state.roughness * 100)}%`,
+        `AOI: ${aoiDisplayTitle} | Paleta: ${activePal.toUpperCase()} | Modo: ${state.is3D ? '3D Volumétrico (' + state.texture3DMode + ')' : '2D (' + state.compareMode + ')'} | Exagero Vert: ${state.exaggeration3D.toFixed(1)}x | Rugosidade: ${Math.round(state.roughness * 100)}%`,
         28,
         58
       );
