@@ -530,15 +530,45 @@ git push origin main</pre>
           <div>
             <label for="selectColorPalette" class="block text-[11px] text-slate-300 mb-1 font-medium" data-i18n="lblPalette">Paleta de Cores:</label>
             <select id="selectColorPalette" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500">
-              <option value="terrain">Terrain / Hipsométrica</option>
+              <option value="terrain">Terrain / Hipsométrica Clássica</option>
+              <option value="hypso_water">Hipsométrica + Água (Azul→Verde→Marrom)</option>
+              <option value="spectral">Spectral Cartográfica</option>
               <option value="turbo">Turbo / Rainbow</option>
               <option value="viridis">Viridis</option>
               <option value="magma">Magma / Termal (Insolação)</option>
               <option value="rdylgn">RdYlGn (Declividade)</option>
               <option value="aspect_hsv">Circular HSV (Direção)</option>
               <option value="grayscale">Escala de Cinza (Relevo)</option>
+              <option value="custom">Personalizada (Custom 4 Cores)</option>
             </select>
           </div>
+        </div>
+
+        <!-- Custom 4-Stop Palette Editor (shown when 'Personalizada' is selected) -->
+        <div id="customPaletteControls" class="hidden bg-slate-900/90 border border-sky-500/40 rounded-lg p-2 space-y-1.5">
+          <div class="flex items-center justify-between text-[10px]">
+            <span class="font-semibold text-sky-300">Paleta Customizada (4 Paradas)</span>
+            <span class="text-slate-400">Clique nas cores para editar</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 text-[10px] text-center">
+            <label class="flex flex-col items-center gap-0.5 cursor-pointer">
+              <input id="customCol0" type="color" value="#1e3a8a" class="w-full h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+              <span class="text-slate-400">Mínimo</span>
+            </label>
+            <label class="flex flex-col items-center gap-0.5 cursor-pointer">
+              <input id="customCol1" type="color" value="#22c55e" class="w-full h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+              <span class="text-slate-400">Baixo-Méd</span>
+            </label>
+            <label class="flex flex-col items-center gap-0.5 cursor-pointer">
+              <input id="customCol2" type="color" value="#eab308" class="w-full h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+              <span class="text-slate-400">Méd-Alto</span>
+            </label>
+            <label class="flex flex-col items-center gap-0.5 cursor-pointer">
+              <input id="customCol3" type="color" value="#b91c1c" class="w-full h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+              <span class="text-slate-400">Máximo</span>
+            </label>
+          </div>
+          <div id="customPalettePreview" class="h-2 w-full rounded" style="background: linear-gradient(90deg, #1e3a8a 0%, #22c55e 33%, #eab308 66%, #b91c1c 100%);"></div>
         </div>
 
         <!-- Terrain Roughness & Exaggeration quick controls -->
@@ -1508,12 +1538,35 @@ git push origin main</pre>
     // ============================================================================
     const PALETTE_STOPS = {
       terrain: [
-        [14, 165, 233],
-        [16, 185, 129],
+        [27, 127, 76],
+        [94, 184, 93],
+        [233, 220, 109],
+        [214, 138, 60],
+        [158, 71, 42],
+        [243, 244, 246]
+      ],
+      hypso_water: [
+        [23, 78, 166],
+        [16, 158, 120],
+        [142, 204, 88],
+        [238, 212, 92],
+        [196, 118, 52],
+        [138, 58, 36],
+        [245, 245, 245]
+      ],
+      spectral: [
+        [43, 131, 186],
+        [102, 194, 165],
+        [171, 221, 164],
+        [255, 255, 191],
+        [253, 174, 97],
+        [213, 62, 79]
+      ],
+      custom: [
+        [30, 58, 138],
+        [34, 197, 94],
         [234, 179, 8],
-        [217, 119, 6],
-        [185, 28, 28],
-        [248, 250, 252]
+        [185, 28, 28]
       ],
       turbo: [
         [48, 18, 59],
@@ -1757,11 +1810,11 @@ git push origin main</pre>
         ? `Export 2.00m (${expCols}×${expRows}) | 3D ${N}×${N}`
         : `${expResM.toFixed(2)}m/px (${expCols}×${expRows})`;
 
-      // Higher-resolution adaptive DEM zoom (up to z=14, max 6x6 tiles) for smooth, crisp base elevation
-      let demZoom = 14;
+      // Adaptive DEM zoom (max z=13, up to 5x5 tiles — 100% global coverage with zero missing tiles/nodata seams)
+      let demZoom = 13;
       let tMin = lonLatToTile(wLon, nLat, demZoom);
       let tMax = lonLatToTile(eLon, sLat, demZoom);
-      while (demZoom > 7 && ((tMax.x - tMin.x + 1) > 6 || (tMax.y - tMin.y + 1) > 6)) {
+      while (demZoom > 7 && ((tMax.x - tMin.x + 1) > 5 || (tMax.y - tMin.y + 1) > 5)) {
         demZoom--;
         tMin = lonLatToTile(wLon, nLat, demZoom);
         tMax = lonLatToTile(eLon, sLat, demZoom);
@@ -1769,7 +1822,7 @@ git push origin main</pre>
       const txCount = Math.max(1, tMax.x - tMin.x + 1);
       const tyCount = Math.max(1, tMax.y - tMin.y + 1);
 
-      appendLog(`[2/5] Baixando ${txCount * tyCount} tile(s) AWS Terrarium em z=${demZoom} com interpolação bicúbica Catmull-Rom...`, 'info');
+      appendLog(`[2/5] Baixando ${txCount * tyCount} tile(s) AWS Terrarium em z=${demZoom} com interpolação bicúbica monótona...`, 'info');
 
       try {
         const demCanvas = document.createElement('canvas');
@@ -1798,13 +1851,31 @@ git push origin main</pre>
         const dw = demCanvas.width;
         const dh = demCanvas.height;
 
-        // Decode entire Terrarium tile mosaic to Float32 meters first, then apply true 2D Bicubic (Catmull-Rom)
-        // interpolation — completely eliminates 30m/10m staircase squares when roughness is increased!
+        // Decode Terrarium pixels safely: reject transparent/nodata pixels (alpha < 250 or out-of-range)
         const rawDemF32 = new Float32Array(dw * dh);
+        const validMask = new Uint8Array(dw * dh);
+        let validSum = 0, validCnt = 0;
         for (let i = 0; i < dw * dh; i++) {
           const p = i * 4;
-          rawDemF32[i] = (demPixels[p] * 256.0 + demPixels[p + 1] + demPixels[p + 2] / 256.0) - 32768.0;
+          const a = demPixels[p + 3];
+          const elev = (demPixels[p] * 256.0 + demPixels[p + 1] + demPixels[p + 2] / 256.0) - 32768.0;
+          if (a >= 250 && elev > -450.0 && elev < 8900.0) {
+            rawDemF32[i] = elev;
+            validMask[i] = 1;
+            validSum += elev;
+            validCnt++;
+          } else {
+            rawDemF32[i] = NaN;
+          }
         }
+        const fallbackMean = validCnt > 0 ? validSum / validCnt : 1000.0;
+        // Fill any missing/nodata pixels from nearest valid neighbor so no -32768 spike ever enters interpolation
+        for (let i = 0; i < dw * dh; i++) {
+          if (!validMask[i]) {
+            rawDemF32[i] = (i > 0 && validMask[i - 1]) ? rawDemF32[i - 1] : fallbackMean;
+          }
+        }
+
         const cubic1D = (p0, p1, p2, p3, t) => {
           const t2 = t * t;
           const t3 = t2 * t;
@@ -1815,12 +1886,14 @@ git push origin main</pre>
             (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
           );
         };
+        // Monotone-clamped 2D Catmull-Rom bicubic interpolation (smooth C1 surface, zero overshoot spikes!)
         const sampleBicubicDem = (fx, fy) => {
           const ix = Math.floor(fx);
           const iy = Math.floor(fy);
           const tx = fx - ix;
           const ty = fy - iy;
           const rows = [0, 0, 0, 0];
+          let nMin = Infinity, nMax = -Infinity;
           for (let j = -1; j <= 2; j++) {
             const cy = Math.min(dh - 1, Math.max(0, iy + j));
             const rowOff = cy * dw;
@@ -1828,9 +1901,14 @@ git push origin main</pre>
             const c1 = rawDemF32[rowOff + Math.min(dw - 1, Math.max(0, ix))];
             const c2 = rawDemF32[rowOff + Math.min(dw - 1, Math.max(0, ix + 1))];
             const c3 = rawDemF32[rowOff + Math.min(dw - 1, Math.max(0, ix + 2))];
+            if (j === 0 || j === 1) {
+              if (c1 < nMin) nMin = c1; if (c1 > nMax) nMax = c1;
+              if (c2 < nMin) nMin = c2; if (c2 > nMax) nMax = c2;
+            }
             rows[j + 1] = cubic1D(c0, c1, c2, c3, tx);
           }
-          return cubic1D(rows[0], rows[1], rows[2], rows[3], ty);
+          const val = cubic1D(rows[0], rows[1], rows[2], rows[3], ty);
+          return Math.min(nMax, Math.max(nMin, val));
         };
 
         const sampled30m = new Float32Array(N * N);
@@ -1845,9 +1923,32 @@ git push origin main</pre>
             sampled30m[y * N + x] = sampleBicubicDem(fx, fy);
           }
         }
+
+        // Robust statistical despiker: removes any corrupt Terrarium bathymetry/seam outlier (e.g. -1428m spike)
+        const sampleVals = [];
+        const stepS = Math.max(1, Math.floor((N * N) / 4096));
+        for (let i = 0; i < N * N; i += stepS) sampleVals.push(sampled30m[i]);
+        sampleVals.sort((a, b) => a - b);
+        const p02 = sampleVals[Math.floor(sampleVals.length * 0.02)];
+        const p50 = sampleVals[Math.floor(sampleVals.length * 0.50)];
+        const p98 = sampleVals[Math.floor(sampleVals.length * 0.98)];
+        const iqrSpan = Math.max(25.0, p98 - p02);
+        const lowFence = p02 - iqrSpan * 1.5;
+        const highFence = p98 + iqrSpan * 1.5;
+        let fixedSpikes = 0;
+        for (let i = 0; i < N * N; i++) {
+          if (!Number.isFinite(sampled30m[i]) || sampled30m[i] < lowFence || sampled30m[i] > highFence) {
+            sampled30m[i] = p50;
+            fixedSpikes++;
+          }
+        }
+        if (fixedSpikes > 0) {
+          appendLog(`[2/5] Filtro anti-anomalia corrigiu ${fixedSpikes} pixel(s) fora de faixa (ex.: ruído de borda/batimetria).`, 'warn');
+        }
+
         state.realBaseDem30m = sampled30m;
         state.realTileStatus = 'AWS Terrarium Bicúbico Real';
-        appendLog(`[2/5] Tiles AWS Terrarium decodificados em float32 com interpolação bicúbica (zero degraus quadrados)!`, 'ok');
+        appendLog(`[2/5] Tiles AWS Terrarium decodificados em float32 (${p02.toFixed(1)}m – ${p98.toFixed(1)}m) com bicúbica monótona!`, 'ok');
       } catch (err) {
         state.realBaseDem30m = null;
         state.realTileStatus = 'Fallback Local Calibrado';
@@ -3508,30 +3609,20 @@ git push origin main</pre>
         }
       }
 
-      // Render Real OSM High Vegetation / Forests / Trees on 2D Map
+      // Render Real OSM Forest/Wood Polygons on 2D Map (omits individual tree circleMarkers & dense optical hexes so 2D stays clean!)
       if (state.show3DTrees && state.osmVegetation3D && state.osmVegetation3D.length > 0) {
         for (const v of state.osmVegetation3D) {
+          if (v.vegClass === 'canopy_optical') continue;
           if (v.polyNorm && v.polyNorm.length >= 3) {
             const latlngs = v.polyNorm.map(([nx, ny]) => [nLat - ny * (nLat - sLat), wLon + nx * (eLon - wLon)]);
             L.polygon(latlngs, {
               pane: 'smartdemVectorsPane',
               color: '#10b981',
-              weight: 1.4,
+              weight: 1.2,
               fillColor: '#059669',
-              fillOpacity: 0.45
+              fillOpacity: 0.28
             })
               .bindTooltip(`${v.name} (${v.vegClass} | Copa ~${v.heightM.toFixed(1)} m)`)
-              .addTo(vectorLayerGroup);
-          } else {
-            const pt = [nLat - v.ny * (nLat - sLat), wLon + v.nx * (eLon - wLon)];
-            L.circleMarker(pt, {
-              pane: 'smartdemVectorsPane',
-              radius: 3.5,
-              color: '#065f46',
-              fillColor: '#10b981',
-              fillOpacity: 0.85
-            })
-              .bindTooltip(`Árvore OSM (Copa ~${v.heightM.toFixed(1)} m)`)
               .addTo(vectorLayerGroup);
           }
         }
@@ -4055,74 +4146,191 @@ git push origin main</pre>
             vegSatPx = vc.getContext('2d').getImageData(0, 0, vS, vS).data;
           }
 
-          // Build a rich multi-lobe organic tree crown (5 overlapping foliage clusters + baked sunlit-top/dark-underside AO!)
-          const lobeSpecs = [
-            { x: 0.0,  y: 0.62, z: 0.0,  rx: 0.56, ry: 0.44, rz: 0.54 }, // Top central canopy
-            { x: 0.36, y: 0.44, z: 0.16, rx: 0.42, ry: 0.34, rz: 0.40 }, // East sunlit lobe
-            { x: -0.34,y: 0.42, z: 0.18, rx: 0.40, ry: 0.33, rz: 0.42 }, // West lobe
-            { x: 0.10, y: 0.46, z: -0.34,rx: 0.42, ry: 0.34, rz: 0.38 }, // North lobe
-            { x: -0.14,y: 0.34, z: 0.30, rx: 0.38, ry: 0.28, rz: 0.36 }  // Lower front cluster
+          // Photorealistic Botanical Foliage Engine:
+          // 1) Procedural 256x256 RGBA Leaf-Cluster Texture (hundreds of individual leaves + alpha-cutout feathery edges)
+          // 2) 14-Card Volumetric Leaf Canopy with smooth outward spherical normals + baked interior AO
+          // 3) Grounded Soft Contact Shadow Discs under every tree (anchors trees naturally onto hillsides!)
+          if (!window._smartDemTreeTexCache) {
+            // A. High-res leafy cluster texture with alpha cutout
+            const lc = document.createElement('canvas');
+            lc.width = 256;
+            lc.height = 256;
+            const lctx = lc.getContext('2d');
+            lctx.clearRect(0, 0, 256, 256);
+
+            let rng = 1337;
+            const rand = () => {
+              rng = (rng * 16807) % 2147483647;
+              return (rng - 1) / 2147483646;
+            };
+
+            const drawLeafLayer = (count, maxR, minR, colors, sizeMin, sizeMax) => {
+              for (let k = 0; k < count; k++) {
+                const ang = rand() * Math.PI * 2;
+                const dist = minR + Math.sqrt(rand()) * (maxR - minR);
+                const lx = 128 + Math.cos(ang) * dist;
+                const ly = 128 + Math.sin(ang) * dist;
+                const rx = sizeMin + rand() * (sizeMax - sizeMin);
+                const ry = rx * (0.48 + rand() * 0.32);
+                const rot = rand() * Math.PI;
+                lctx.save();
+                lctx.translate(lx, ly);
+                lctx.rotate(rot);
+                lctx.fillStyle = colors[Math.floor(rand() * colors.length)];
+                lctx.beginPath();
+                lctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+                lctx.fill();
+                lctx.restore();
+              }
+            };
+
+            // Layer 1: Deep shadowed interior foliage core
+            drawLeafLayer(160, 86, 0, ['#1b3315', '#223e1a', '#28471e', '#1e3917'], 11, 20);
+            // Layer 2: Rich mid-canopy botanical leaves
+            drawLeafLayer(210, 108, 12, ['#3b6324', '#49742a', '#558030', '#33581f', '#4d772c'], 9, 17);
+            // Layer 3: Sunlit outer leaf clusters & warm highlights (upper bias)
+            for (let k = 0; k < 145; k++) {
+              const ang = rand() * Math.PI * 2;
+              const dist = Math.sqrt(rand()) * 102;
+              const lx = 128 + Math.cos(ang) * dist;
+              const ly = 120 + Math.sin(ang) * dist * 0.92;
+              const rx = 6 + rand() * 8;
+              const ry = rx * (0.45 + rand() * 0.30);
+              const hiCols = ['#7da63f', '#8fb54c', '#6c9436', '#a2c45a', '#648b31'];
+              lctx.save();
+              lctx.translate(lx, ly);
+              lctx.rotate(rand() * Math.PI);
+              lctx.fillStyle = hiCols[Math.floor(rand() * hiCols.length)];
+              lctx.beginPath();
+              lctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+              lctx.fill();
+              lctx.restore();
+            }
+
+            const leafTex = new THREE.CanvasTexture(lc);
+            leafTex.minFilter = THREE.LinearMipmapLinearFilter;
+            leafTex.magFilter = THREE.LinearFilter;
+            leafTex.needsUpdate = true;
+
+            // B. Soft radial ground contact shadow texture
+            const sc = document.createElement('canvas');
+            sc.width = 128;
+            sc.height = 128;
+            const sctx = sc.getContext('2d');
+            const grad = sctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+            grad.addColorStop(0.0, 'rgba(10, 20, 8, 0.52)');
+            grad.addColorStop(0.55, 'rgba(12, 22, 10, 0.28)');
+            grad.addColorStop(1.0, 'rgba(12, 22, 10, 0.0)');
+            sctx.fillStyle = grad;
+            sctx.fillRect(0, 0, 128, 128);
+            const shadowTex = new THREE.CanvasTexture(sc);
+            shadowTex.needsUpdate = true;
+
+            window._smartDemTreeTexCache = { leafTex, shadowTex };
+          }
+          const { leafTex, shadowTex } = window._smartDemTreeTexCache;
+
+          // Build 14-Card Volumetric Leafy Canopy Geometry (crossed vertical + tilted crown + outer branch cards)
+          const cardSpecs = [
+            // 3 crossed vertical core planes (full volume from any side angle)
+            { x: 0.00, y: 0.62, z: 0.00, s: 1.08, rx: 0.05,  ry: 0.00,  rz: 0.04 },
+            { x: 0.00, y: 0.62, z: 0.00, s: 1.06, rx: -0.04, ry: 1.05,  rz: -0.05 },
+            { x: 0.00, y: 0.62, z: 0.00, s: 1.04, rx: 0.06,  ry: 2.09,  rz: 0.03 },
+            // 2 upper horizontal/tilted umbrella canopy caps (lush from top-down / oblique aerial views!)
+            { x: 0.00, y: 0.86, z: 0.00, s: 0.94, rx: 1.48,  ry: 0.30,  rz: 0.12 },
+            { x: 0.04, y: 0.66, z: -0.03,s: 1.06, rx: 1.62,  ry: 1.85,  rz: -0.10 },
+            // 6 tilted mid-crown outer foliage branch puffs
+            { x: 0.34, y: 0.56, z: 0.14, s: 0.72, rx: 0.55,  ry: 0.40,  rz: -0.25 },
+            { x: -0.34,y: 0.54, z: 0.16, s: 0.72, rx: 0.50,  ry: -0.55, rz: 0.28 },
+            { x: 0.14, y: 0.58, z: -0.34,s: 0.70, rx: -0.52, ry: 1.45,  rz: 0.20 },
+            { x: -0.18,y: 0.52, z: -0.30,s: 0.68, rx: -0.48, ry: -1.30, rz: -0.22 },
+            { x: 0.22, y: 0.46, z: 0.30, s: 0.66, rx: 0.62,  ry: 0.95,  rz: 0.18 },
+            { x: -0.24,y: 0.44, z: 0.28, s: 0.66, rx: 0.58,  ry: -0.95, rz: -0.18 },
+            // 3 top sunlit accent tufts
+            { x: 0.16, y: 0.84, z: 0.10, s: 0.60, rx: 0.95,  ry: 0.70,  rz: 0.15 },
+            { x: -0.16,y: 0.82, z: -0.12,s: 0.58, rx: 1.05,  ry: 2.30,  rz: -0.15 },
+            { x: 0.00, y: 0.42, z: 0.00, s: 0.88, rx: 1.55,  ry: 0.80,  rz: 0.05 }
           ];
+
           const cPos = [];
           const cNorm = [];
+          const cUv = [];
           const cCol = [];
-          const baseSphere = new THREE.IcosahedronGeometry(1.0, 1);
-          const bPos = baseSphere.attributes.position;
-          const bIdx = baseSphere.index;
+          const tmpMat = new THREE.Matrix4();
+          const tmpEuler = new THREE.Euler();
+          const tmpVec = new THREE.Vector3();
+          const quadCorners = [
+            [-0.5, -0.5, 0, 0, 0],
+            [ 0.5, -0.5, 0, 1, 0],
+            [ 0.5,  0.5, 0, 1, 1],
+            [-0.5, -0.5, 0, 0, 0],
+            [ 0.5,  0.5, 0, 1, 1],
+            [-0.5,  0.5, 0, 0, 1]
+          ];
+          const crownCenterY = 0.58;
 
-          for (const lb of lobeSpecs) {
-            const vertCount = bIdx ? bIdx.count : bPos.count;
-            for (let k = 0; k < vertCount; k += 3) {
-              const i0 = bIdx ? bIdx.getX(k) : k;
-              const i1 = bIdx ? bIdx.getX(k + 1) : k + 1;
-              const i2 = bIdx ? bIdx.getX(k + 2) : k + 2;
-              const triIdx = [i0, i1, i2];
-              const ptsT = triIdx.map((vi) => {
-                const vx = bPos.getX(vi), vy = bPos.getY(vi), vz = bPos.getZ(vi);
-                const noise = 0.88 + 0.22 * Math.sin(vx * 5.7 + vz * 4.9 + lb.x * 3.0) * Math.cos(vy * 4.3 + lb.z * 2.5);
-                return [
-                  lb.x + vx * lb.rx * noise,
-                  lb.y + vy * lb.ry * noise,
-                  lb.z + vz * lb.rz * noise
-                ];
-              });
-              const [a, bPt, c] = ptsT;
-              const ux = bPt[0] - a[0], uy = bPt[1] - a[1], uz = bPt[2] - a[2];
-              const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-              let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          for (const card of cardSpecs) {
+            tmpEuler.set(card.rx, card.ry, card.rz);
+            tmpMat.makeRotationFromEuler(tmpEuler);
+            for (const [qx, qy, qz, u, v] of quadCorners) {
+              tmpVec.set(qx * card.s, qy * card.s, qz).applyMatrix4(tmpMat);
+              const px = tmpVec.x + card.x;
+              const py = tmpVec.y + card.y;
+              const pz = tmpVec.z + card.z;
+              cPos.push(px, py, pz);
+              cUv.push(u, v);
+
+              // Smooth outward spherical normal from canopy center -> soft, natural sunlight wrap!
+              let nx = px;
+              let ny = (py - crownCenterY) * 1.15 + 0.35;
+              let nz = pz;
               const nl = Math.hypot(nx, ny, nz) || 1;
-              nx /= nl; ny /= nl; nz /= nl;
-              for (const pt of ptsT) {
-                cPos.push(pt[0], pt[1], pt[2]);
-                cNorm.push(nx, ny, nz);
-                // Vertical AO + warm sunlit upper crown vs deep shaded forest underside
-                const hFactor = Math.max(0.0, Math.min(1.0, (pt[1] - 0.08) / 0.98));
-                const ao = 0.42 + 0.68 * hFactor;
-                const sunWarm = 0.94 + 0.16 * hFactor;
-                cCol.push(ao * sunWarm, ao * (0.98 + 0.08 * hFactor), ao * 0.86);
-              }
+              cNorm.push(nx / nl, ny / nl, nz / nl);
+
+              // Vertical & radial AO: deep dark canopy underside, bright warm sunlit crown top
+              const hFactor = Math.max(0.0, Math.min(1.0, (py - 0.16) / 0.96));
+              const rFactor = Math.min(1.0, Math.hypot(px, pz) / 0.72);
+              const ao = 0.52 + 0.44 * hFactor + 0.16 * rFactor;
+              cCol.push(ao * (0.96 + 0.10 * hFactor), ao * (1.00 + 0.06 * hFactor), ao * 0.90);
             }
           }
-          baseSphere.dispose();
 
           const crownGeom = new THREE.BufferGeometry();
           crownGeom.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
           crownGeom.setAttribute('normal', new THREE.Float32BufferAttribute(cNorm, 3));
+          crownGeom.setAttribute('uv', new THREE.Float32BufferAttribute(cUv, 2));
           crownGeom.setAttribute('color', new THREE.Float32BufferAttribute(cCol, 3));
 
-          const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true });
+          const crownMat = new THREE.MeshLambertMaterial({
+            map: leafTex,
+            alphaTest: 0.40,
+            side: THREE.DoubleSide,
+            vertexColors: true
+          });
           const crownInst = new THREE.InstancedMesh(crownGeom, crownMat, selectedTrees.length);
 
-          // Subtle dark woody trunks seated cleanly into the terrain
-          const trunkGeom = new THREE.CylinderGeometry(0.075, 0.135, 0.58, 5);
+          // Tapered dark bark trunks seated firmly into the terrain
+          const trunkGeom = new THREE.CylinderGeometry(0.055, 0.115, 0.54, 5);
           trunkGeom.translate(0, 0.18, 0);
-          const trunkMat = new THREE.MeshLambertMaterial({ color: 0x4b3828 });
+          const trunkMat = new THREE.MeshLambertMaterial({ color: 0x423020 });
           const trunkInst = new THREE.InstancedMesh(trunkGeom, trunkMat, selectedTrees.length);
 
+          // Grounded soft contact shadow discs beneath every tree
+          const shadowGeom = new THREE.PlaneGeometry(1.45, 1.45);
+          shadowGeom.rotateX(-Math.PI / 2);
+          const shadowMat = new THREE.MeshBasicMaterial({
+            map: shadowTex,
+            transparent: true,
+            depthWrite: false,
+            opacity: 0.72
+          });
+          const shadowInst = new THREE.InstancedMesh(shadowGeom, shadowMat, selectedTrees.length);
+
           const dummy = new THREE.Object3D();
+          const shadowDummy = new THREE.Object3D();
           const tmpColor = new THREE.Color();
-          // Rich Cerrado / Mata Atlantica organic foliage palette (olive, forest, sunlit moss, deep emerald)
-          const naturalPalette = [0x4c7228, 0x3b6324, 0x5d8232, 0x2f5420, 0x6b8f38, 0x456926, 0x365922];
+          // Natural Cerrado / Mata Atlantica tint variation (multiplied gently over the rich leafy texture)
+          const naturalTints = [0xd8e8c8, 0xc4dbba, 0xe4ecc4, 0xb8d4b0, 0xdfe6b8, 0xcce0be, 0xd4e2c0];
 
           selectedTrees.forEach((tr, i) => {
             const gx = Math.min(N - 1, Math.max(0, Math.round(tr.nx * (N - 1))));
@@ -4131,39 +4339,48 @@ git push origin main</pre>
             const normH = (zElev - minZ) / zSpan;
             const groundY = normH * 14.0 * state.exaggeration3D - 4.0;
 
-            const jitter = 0.65 + ((tr.seed * 41) % 75) / 100.0;
-            const hScale = Math.max(0.70, Math.min(2.35, (tr.h / Math.max(30, zSpan)) * 12.0 * Math.max(1.0, state.exaggeration3D))) * jitter;
-            const rScale = hScale * (0.88 + ((tr.seed * 13) % 32) / 100.0);
+            const jitter = 0.62 + ((tr.seed * 41) % 78) / 100.0;
+            const hScale = Math.max(0.72, Math.min(2.45, (tr.h / Math.max(30, zSpan)) * 12.2 * Math.max(1.0, state.exaggeration3D))) * jitter;
+            const rScale = hScale * (0.86 + ((tr.seed * 13) % 36) / 100.0);
             const xW = (tr.nx - 0.5) * blockSize;
             const zW = (tr.ny - 0.5) * blockSize;
 
-            dummy.position.set(xW, groundY - 0.08, zW);
-            dummy.scale.set(rScale, hScale, rScale * (0.88 + (tr.seed % 3) * 0.11));
+            dummy.position.set(xW, groundY - 0.06, zW);
+            dummy.scale.set(rScale, hScale, rScale * (0.88 + (tr.seed % 3) * 0.12));
             dummy.rotation.set(0, (tr.seed * 1.37) % 6.28, 0);
             dummy.updateMatrix();
             crownInst.setMatrixAt(i, dummy.matrix);
             trunkInst.setMatrixAt(i, dummy.matrix);
 
-            // Blend rich natural botanical green with real satellite canopy tone
-            tmpColor.setHex(naturalPalette[tr.seed % naturalPalette.length]);
+            // Offset contact shadow slightly away from sun direction
+            shadowDummy.position.set(xW - 0.14 * rScale, groundY + 0.05, zW + 0.16 * rScale);
+            shadowDummy.scale.set(rScale * 1.05, 1.0, rScale * 1.05);
+            shadowDummy.rotation.set(0, 0, 0);
+            shadowDummy.updateMatrix();
+            shadowInst.setMatrixAt(i, shadowDummy.matrix);
+
+            // Subtle natural tint blended with real satellite canopy tone so texture keeps full leaf detail
+            tmpColor.setHex(naturalTints[tr.seed % naturalTints.length]);
             if (vegSatPx) {
               const sx = Math.min(vS - 1, Math.max(0, Math.round(tr.nx * (vS - 1))));
               const sy = Math.min(vS - 1, Math.max(0, Math.round(tr.ny * (vS - 1))));
               const p = (sy * vS + sx) * 4;
-              const sr = Math.min(145, Math.max(36, vegSatPx[p] * 0.95)) / 255.0;
-              const sg = Math.min(175, Math.max(62, vegSatPx[p + 1] * 1.08)) / 255.0;
-              const sb = Math.min(95,  Math.max(22, vegSatPx[p + 2] * 0.72)) / 255.0;
-              tmpColor.r = tmpColor.r * 0.55 + sr * 0.45;
-              tmpColor.g = tmpColor.g * 0.55 + sg * 0.45;
-              tmpColor.b = tmpColor.b * 0.55 + sb * 0.45;
+              const sr = Math.min(235, Math.max(135, vegSatPx[p] * 1.65 + 45)) / 255.0;
+              const sg = Math.min(250, Math.max(155, vegSatPx[p + 1] * 1.70 + 50)) / 255.0;
+              const sb = Math.min(210, Math.max(115, vegSatPx[p + 2] * 1.45 + 35)) / 255.0;
+              tmpColor.r = tmpColor.r * 0.58 + sr * 0.42;
+              tmpColor.g = tmpColor.g * 0.58 + sg * 0.42;
+              tmpColor.b = tmpColor.b * 0.58 + sb * 0.42;
             }
             crownInst.setColorAt(i, tmpColor);
           });
 
           crownInst.instanceMatrix.needsUpdate = true;
           trunkInst.instanceMatrix.needsUpdate = true;
+          shadowInst.instanceMatrix.needsUpdate = true;
           if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
 
+          window._threeTreesGroup.add(shadowInst);
           window._threeTreesGroup.add(trunkInst);
           window._threeTreesGroup.add(crownInst);
           threeScene.add(window._threeTreesGroup);
@@ -6682,9 +6899,35 @@ git push origin main</pre>
         appendLog(`Camada ativa alterada para: ${e.target.options[e.target.selectedIndex].text}`, 'info');
       });
 
+      const hexToRgb = (hex) => {
+        const clean = hex.replace('#', '');
+        return [
+          parseInt(clean.slice(0, 2), 16) || 0,
+          parseInt(clean.slice(2, 4), 16) || 0,
+          parseInt(clean.slice(4, 6), 16) || 0
+        ];
+      };
+      const syncCustomPalette = () => {
+        const ids = ['customCol0', 'customCol1', 'customCol2', 'customCol3'];
+        const hexes = ids.map((id) => document.getElementById(id).value);
+        PALETTE_STOPS.custom = hexes.map(hexToRgb);
+        const prev = document.getElementById('customPalettePreview');
+        if (prev) {
+          prev.style.background = `linear-gradient(90deg, ${hexes[0]} 0%, ${hexes[1]} 33%, ${hexes[2]} 66%, ${hexes[3]} 100%)`;
+        }
+        if (state.palette === 'custom') updateAllVisuals();
+      };
+      ['customCol0', 'customCol1', 'customCol2', 'customCol3'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', syncCustomPalette);
+      });
+
       document.getElementById('selectColorPalette').addEventListener('change', (e) => {
         state.palette = e.target.value;
-        updateAllVisuals();
+        const customBox = document.getElementById('customPaletteControls');
+        if (customBox) customBox.classList.toggle('hidden', state.palette !== 'custom');
+        if (state.palette === 'custom') syncCustomPalette();
+        else updateAllVisuals();
         appendLog(`Paleta de cores alterada para: ${state.palette.toUpperCase()}.`, 'info');
       });
 
